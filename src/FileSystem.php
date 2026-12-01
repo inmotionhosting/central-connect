@@ -22,14 +22,21 @@ namespace Central\Connect;
 class FileSystem {
 
 	/**
+	 * WordPress filesystem instance.
+	 *
+	 * @since 2.0.0
+	 *
+	 * @var \WP_Filesystem_Base
+	 */
+	public $wpFilesystem;
+
+	/**
 	 * Initialize the class and set class properties.
 	 *
 	 * @since    1.0.0
 	 */
 	public function __construct() {
 		$this->wpFilesystem = $this->init();
-
-		return $this;
 	}
 
 	/**
@@ -37,7 +44,7 @@ class FileSystem {
 	 *
 	 * @since 2.0.0
 	 *
-	 * @return wp_filesystem Wordpress global.
+	 * @return wp_filesystem WordPress global.
 	 */
 	public function get_wp_filesystem() {
 		return $this->wpFilesystem;

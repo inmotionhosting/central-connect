@@ -87,9 +87,15 @@ class Central_Connect_Login {
 	 * @see wp_redirect()
 	 */
 	public function authenticate() {
+		/**
+		 * This wp-login.php flow is authenticated by the Central token
+		 * (validated below), not by a WordPress nonce.
+		 */
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+
 		// Authentication parameters.
-		$token        = ! empty( $_REQUEST['token'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['token'] ) ) : null; // phpcs:ignore WordPress.CSRF.NonceVerification.NoNonceVerification
-		$redirect_url = ! empty( $_REQUEST['redirect_url'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_url'] ) ) : user_admin_url(); // phpcs:ignore WordPress.CSRF.NonceVerification.NoNonceVerification
+		$token        = ! empty( $_REQUEST['token'] ) ? sanitize_text_field( wp_unslash( $_REQUEST['token'] ) ) : null;
+		$redirect_url = ! empty( $_REQUEST['redirect_url'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_url'] ) ) : user_admin_url();
 
 		if ( is_user_logged_in() && $token ) {
 			wp_safe_redirect( $redirect_url );
@@ -104,12 +110,22 @@ class Central_Connect_Login {
 				$environment_id = sanitize_text_field( wp_unslash( $_REQUEST['environment_id'] ) );
 				$tokenValidator = new \Central\Connect\Authentication\Token();
 				if ( ! empty( $_REQUEST['has_access_token'] ) ) {
-					$user = $tokenValidator->getValidUser( $token );
-					$valid = $user && ! empty( $user->ID );
+					// Same per-client failure limit as the X-BGC-Auth REST header.
+					$user  = $tokenValidator->authenticateAccessToken( $token );
+					$valid = $user instanceof \WP_User && ! empty( $user->ID );
 
 					// Validate an environment auth code remotely.
 				} else {
 					$valid = $user && $tokenValidator->remoteValidate( $token, $environment_id );
+
+					/**
+					 * Remember the environment Central just confirmed, exactly as
+					 * the REST auth route does, so a site that only ever signs in
+					 * through the browser is not left on a stale environment id.
+					 */
+					if ( $valid ) {
+						\Central\Connect\Option\Connect::update( 'environment_id', $environment_id );
+					}
 				}
 
 				// Verify the site token.
@@ -123,8 +139,10 @@ class Central_Connect_Login {
 			}
 		}
 
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
 		if ( ! $valid && $token ) {
-			wp_redirect( 'wp-login.php' );
+			wp_redirect( 'wp-login.php' ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect -- fixed same-site path.
 			exit;
 		}
 	}
@@ -164,14 +182,38 @@ class Central_Connect_Login {
 	 * @return bool
 	 */
 	public function remote_validate( $token ) {
-		do_action( 'bgc_remote_validate' );
+		/**
+		 * Same guard as the environment-token path: this is reachable by any
+		 * visitor through wp-login.php, so never contact Central for a site
+		 * that has no API key, for a malformed token, for a caller outside the
+		 * `central_connect_auth_allowed_ips` allowlist, or past the rate limit.
+		 */
+		$siteKey = get_option( 'boldgrid_api_key' );
+		if ( ! is_string( $siteKey ) || '' === trim( $siteKey, " \n\r\t\v\0" ) ) {
+			return false;
+		}
 
-		$configs   = \Central_Connect_Service::get( 'configs' );
-		$url       = $configs['asset_server'] . $configs['ajax_calls']['verify_site_token'];
-		$args      = array(
+		if ( ! \Central\Connect\Authentication\Token::isWellFormedToken( $token ) ) {
+			return false;
+		}
+
+		$tokenHelper = new \Central\Connect\Authentication\Token();
+		if ( is_wp_error( $tokenHelper->checkAllowedCaller() ) ) {
+			return false;
+		}
+
+		if ( is_wp_error( $tokenHelper->throttleRemoteValidation() ) ) {
+			return false;
+		}
+
+		\Central\Connect\Authentication\Token::doRemoteValidateAction();
+
+		$configs = \Central_Connect_Service::get( 'configs' );
+		$url     = $configs['asset_server'] . $configs['ajax_calls']['verify_site_token'];
+		$args    = array(
 			'method'  => 'POST',
 			'body'    => array(
-				'key'   => get_option( 'boldgrid_api_key' ),
+				'key'   => $siteKey,
 				'token' => $token,
 			),
 			'timeout' => 10,
@@ -181,6 +223,11 @@ class Central_Connect_Login {
 		$http_code = wp_remote_retrieve_response_code( $response );
 		$body      = json_decode( wp_remote_retrieve_body( $response ), true );
 
-		return 200 === $http_code && ! empty( $body['validated'] );
+		$valid = 200 === $http_code && ! empty( $body['validated'] );
+		if ( $valid ) {
+			$tokenHelper->releaseRemoteValidation();
+		}
+
+		return $valid;
 	}
 }
