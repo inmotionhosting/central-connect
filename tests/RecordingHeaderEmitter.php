@@ -80,6 +80,23 @@ class RecordingHeaderEmitter {
 	}
 
 	/**
+	 * Return every current header line for a header name, verbatim.
+	 *
+	 * @param string $name Header name.
+	 * @return string[]
+	 */
+	public function linesFor( $name ) {
+		$matches = array();
+		foreach ( $this->lines as $line ) {
+			if ( 0 === strcasecmp( $this->nameOf( $line ), $name ) ) {
+				$matches[] = $line;
+			}
+		}
+
+		return $matches;
+	}
+
+	/**
 	 * Return the last value for a header name, or null.
 	 *
 	 * @param string $name Header name.

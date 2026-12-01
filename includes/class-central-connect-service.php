@@ -47,6 +47,21 @@ abstract class Central_Connect_Service {
 	}
 
 	/**
+	 * Whether a service has been registered.
+	 *
+	 * get() indexes the service array and warns when the name is absent.
+	 * Callers that can run before register() must use has() first.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @param  string $name Name of Service.
+	 * @return bool
+	 */
+	public static function has( $name ) {
+		return is_array( self::$services ) && array_key_exists( $name, self::$services );
+	}
+
+	/**
 	 * Get a service by name.
 	 *
 	 * @since  1.0.0

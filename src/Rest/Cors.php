@@ -317,27 +317,51 @@ class Cors {
 	}
 
 	/**
-	 * Origins parsed from plugin config central_url and branding.
+	 * Origins from shipped Central config, not the stored option.
+	 *
+	 * The configs service is consulted only to see that setup has run.
+	 * Its central_url and branding can contain bg_connect_configs, which
+	 * the options route can write, so those values are never allowlisted.
+	 * Candidates come from Central_Connect_Config::default_configs().
 	 *
 	 * @since 2.0.7
 	 *
 	 * @return string[]
 	 */
 	protected function configOriginCandidates() {
-		$urls = array();
-		if ( ! class_exists( 'Central_Connect_Service' ) ) {
-			return $urls;
+		if ( ! class_exists( 'Central_Connect_Service' ) || ! method_exists( 'Central_Connect_Service', 'has' ) ) {
+			return array();
 		}
-		if ( ! method_exists( 'Central_Connect_Service', 'get' ) ) {
-			return $urls;
+		if ( ! \Central_Connect_Service::has( 'configs' ) ) {
+			return array();
 		}
 
-		$configs = null;
-		try {
-			$configs = \Central_Connect_Service::get( 'configs' );
-		} catch ( \Exception $e ) {
-			return $urls;
+		$configs = \Central_Connect_Service::get( 'configs' );
+		if ( ! is_array( $configs ) ) {
+			return array();
 		}
+		if ( ! class_exists( 'Central_Connect_Config' ) || ! method_exists( 'Central_Connect_Config', 'default_configs' ) ) {
+			return array();
+		}
+
+		$defaults = \Central_Connect_Config::default_configs();
+		if ( ! is_array( $defaults ) ) {
+			return array();
+		}
+
+		return $this->urlsFromConfigs( $defaults );
+	}
+
+	/**
+	 * Collect central_url values from a config array.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @param array $configs Config array.
+	 * @return string[]
+	 */
+	protected function urlsFromConfigs( $configs ) {
+		$urls = array();
 		if ( ! is_array( $configs ) ) {
 			return $urls;
 		}
@@ -384,7 +408,70 @@ class Cors {
 	 * @return void
 	 */
 	protected function mergeVaryOrigin() {
+		if ( $this->headersIncludeVaryOrigin() ) {
+			return;
+		}
+
 		$this->sendHeader( 'Vary: Origin', false );
+	}
+
+	/**
+	 * Whether a Vary header already lists Origin.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return bool
+	 */
+	protected function headersIncludeVaryOrigin() {
+		foreach ( $this->currentHeaderLines() as $line ) {
+			if ( ! is_string( $line ) ) {
+				continue;
+			}
+			$parts = explode( ':', $line, 2 );
+			if ( 2 !== count( $parts ) || 0 !== strcasecmp( trim( $parts[0] ), 'Vary' ) ) {
+				continue;
+			}
+			foreach ( explode( ',', $parts[1] ) as $token ) {
+				if ( 0 === strcasecmp( trim( $token ), 'Origin' ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Header lines already queued for this response.
+	 *
+	 * The CLI SAPI's headers_list() stays empty, so tests that record
+	 * header() via Xdebug are checked after that. An injected emitter wins.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return string[]
+	 */
+	protected function currentHeaderLines() {
+		if ( is_object( $this->emitter ) && method_exists( $this->emitter, 'linesFor' ) ) {
+			$lines = $this->emitter->linesFor( 'Vary' );
+			return is_array( $lines ) ? $lines : array();
+		}
+
+		$lines = array();
+		if ( function_exists( 'headers_list' ) ) {
+			$listed = headers_list();
+			if ( is_array( $listed ) && ! empty( $listed ) ) {
+				$lines = $listed;
+			}
+		}
+		if ( empty( $lines ) && function_exists( 'xdebug_get_headers' ) ) {
+			$listed = xdebug_get_headers();
+			if ( is_array( $listed ) ) {
+				$lines = $listed;
+			}
+		}
+
+		return $lines;
 	}
 
 	/**

@@ -21,6 +21,38 @@
  */
 class Central_Connect_Config {
 	/**
+	 * File-based configs, without the stored bg_connect_configs option.
+	 *
+	 * setup_configs() applies boldgrid_connect_config_setup_configs, and that
+	 * filter copies central_url out of the writable option. CORS must not use
+	 * that copy. This method reads only the shipped file and config.local.php.
+	 *
+	 * @since 2.1.0
+	 *
+	 * @return array
+	 */
+	public static function default_configs() {
+		if ( ! defined( 'WPINC' ) || ! defined( 'CENTRAL_CONNECT_PATH' ) ) {
+			return array();
+		}
+
+		$configs = include CENTRAL_CONNECT_PATH . '/includes/config/config.plugin.php';
+		if ( ! is_array( $configs ) ) {
+			$configs = array();
+		}
+
+		$local_config_path = CENTRAL_CONNECT_PATH . '/includes/config/config.local.php';
+		if ( is_readable( $local_config_path ) ) {
+			$configs_local = include $local_config_path;
+			if ( is_array( $configs_local ) ) {
+				$configs = array_merge( $configs, $configs_local );
+			}
+		}
+
+		return $configs;
+	}
+
+	/**
 	 * Setup the configuration.
 	 *
 	 * @since 1.0.0

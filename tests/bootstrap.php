@@ -8,6 +8,14 @@
 error_reporting( E_ALL );
 ini_set( 'display_errors', '1' );
 
+// The plugin autoloader exits unless ABSPATH is defined; without it this runner prints nothing.
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', dirname( __DIR__ ) . '/' );
+}
+if ( ! defined( 'WPINC' ) ) {
+	define( 'WPINC', 'wp-includes' );
+}
+
 $GLOBALS['wp_recorded_filters']  = array();
 $GLOBALS['wp_recorded_actions']  = array();
 $GLOBALS['wp_recorded_removals'] = array();

@@ -607,6 +607,147 @@ class RestCorsTest {
 	}
 
 	/**
+	 * An existing Vary: Origin line must not be duplicated on in-scope routes.
+	 *
+	 * @return void
+	 */
+	public function testExistingVaryOriginIsNotDuplicated() {
+		$this->emitter->header( 'Vary: Origin' );
+		$cors = $this->newCors( array( 'https://central.inmotionhosting.com' ) );
+		$this->serveRest( $cors, '/bgc/v1', 'https://evil.example' );
+
+		$this->assertSame(
+			array( 'Vary: Origin' ),
+			$this->emitter->linesFor( 'Vary' ),
+			'exactly one Vary: Origin line must remain; headers=' . implode( '; ', $this->emitter->lines )
+		);
+	}
+
+	/**
+	 * An existing Vary list that already names Origin must not gain a second Vary line.
+	 *
+	 * @return void
+	 */
+	public function testExistingVaryListWithOriginIsNotDuplicated() {
+		$this->emitter->header( 'Vary: Accept-Encoding, Origin' );
+		$cors = $this->newCors( array( 'https://central.inmotionhosting.com' ) );
+		$this->serveRest( $cors, '/bgc/v1', 'https://central.inmotionhosting.com' );
+
+		$this->assertSame(
+			array( 'Vary: Accept-Encoding, Origin' ),
+			$this->emitter->linesFor( 'Vary' ),
+			'Vary must stay a single line naming Origin once; headers=' . implode( '; ', $this->emitter->lines )
+		);
+	}
+
+	/**
+	 * With the configs service unregistered, config origins are empty and nothing is raised.
+	 *
+	 * @return void
+	 */
+	public function testMissingConfigsServiceYieldsNoCandidatesWithoutNotice() {
+		$this->requireConfigsService();
+
+		foreach ( array( null, array() ) as $services ) {
+			$this->setServices( $services );
+
+			$candidates = null;
+			$errors     = $this->captureErrors(
+				function () use ( &$candidates ) {
+					$cors   = $this->newCors( array() );
+					$method = new ReflectionMethod( $cors, 'configOriginCandidates' );
+					$method->setAccessible( true );
+					$candidates = $method->invoke( $cors );
+				}
+			);
+
+			$label = ( null === $services ) ? 'null $services' : 'empty $services';
+			$this->assertSame( array(), $errors, 'configOriginCandidates() must not raise PHP errors with ' . $label );
+			$this->assertSame( array(), $candidates, 'configOriginCandidates() must be empty with ' . $label );
+		}
+	}
+
+	/**
+	 * With the configs service unregistered, the built-in origin is still allowlisted without a notice.
+	 *
+	 * @return void
+	 */
+	public function testMissingConfigsServiceStillAllowlistsFallbackOrigin() {
+		$this->requireConfigsService();
+
+		foreach ( array( null, array() ) as $services ) {
+			$this->setServices( $services );
+			$this->emitter->reset();
+
+			$errors = $this->captureErrors(
+				function () {
+					$cors = $this->newCors( array() );
+					$this->serveRest( $cors, '/bgc/v1', 'https://v2.central.inmotionhosting.com' );
+				}
+			);
+
+			$this->assertSame( array(), $errors, 'sendRestCorsHeaders() must not raise PHP errors when configs is unregistered' );
+			$this->assertSame(
+				'https://v2.central.inmotionhosting.com',
+				$this->emitter->headerValue( 'Access-Control-Allow-Origin' ),
+				'fallback origin must be allowlisted when configs is unregistered'
+			);
+			$this->assertNoCredentials( $this->emitter );
+		}
+	}
+
+	/**
+	 * Load the real configs service class and start from an unregistered state.
+	 *
+	 * @return void
+	 */
+	protected function requireConfigsService() {
+		require_once dirname( __DIR__ ) . '/includes/class-central-connect-service.php';
+
+		$this->assertTrue( class_exists( 'Central_Connect_Service' ), 'Central_Connect_Service must load' );
+	}
+
+	/**
+	 * Set the protected static service registry (null or an array without configs).
+	 *
+	 * @param array|null $services Registry value.
+	 * @return void
+	 */
+	protected function setServices( $services ) {
+		$property = new ReflectionProperty( 'Central_Connect_Service', 'services' );
+		$property->setAccessible( true );
+		$property->setValue( null, $services );
+	}
+
+	/**
+	 * Run a callback and return every PHP error raised, without throwing.
+	 *
+	 * Errors are recorded rather than thrown because production code catches \Exception.
+	 *
+	 * @param callable $callback Code under test.
+	 * @return string[] Error descriptions.
+	 */
+	protected function captureErrors( $callback ) {
+		$errors = array();
+		set_error_handler(
+			function ( $severity, $message, $file, $line ) use ( &$errors ) {
+				$errors[] = $message . ' in ' . basename( $file ) . ':' . $line;
+
+				return true;
+			}
+		);
+
+		try {
+			$callback();
+		} finally {
+			restore_error_handler();
+			$this->setServices( null );
+		}
+
+		return $errors;
+	}
+
+	/**
 	 * Filter callback that appends an extra portal origin.
 	 *
 	 * @param array $origins Origin list.
