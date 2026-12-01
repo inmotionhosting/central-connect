@@ -82,6 +82,7 @@ class RestCorsTest {
 	/**
 	 * Server must not globally remove WordPress core rest_send_cors_headers.
 	 *
+	 * @throws Exception When core CORS removal is registered.
 	 * @return void
 	 */
 	public function testServerDoesNotRemoveCoreRestSendCorsHeaders() {
@@ -152,8 +153,8 @@ class RestCorsTest {
 		$this->serveRest( $cors, '/bgc/v1', 'https://evil.example' );
 		$this->assertNoCredentials( $this->emitter );
 
-		$this->emitter = new RecordingHeaderEmitter();
-		$cors          = $this->newCors( array( 'https://central.inmotionhosting.com' ) );
+		$this->emitter             = new RecordingHeaderEmitter();
+		$cors                      = $this->newCors( array( 'https://central.inmotionhosting.com' ) );
 		$_SERVER['REQUEST_METHOD'] = 'HEAD';
 		$this->setOrigin( 'https://central.inmotionhosting.com' );
 		$cors->sendHeadDiscoveryHeaders();
@@ -434,7 +435,7 @@ class RestCorsTest {
 	 */
 	public function testHeadDiscoveryDoesNotEmitAfterRestApiInit() {
 		$GLOBALS['wp_did_actions']['rest_api_init'] = 1;
-		$_SERVER['REQUEST_METHOD']                    = 'HEAD';
+		$_SERVER['REQUEST_METHOD']                  = 'HEAD';
 		$this->setOrigin( 'https://central.inmotionhosting.com' );
 		$cors = $this->newCors( array( 'https://central.inmotionhosting.com' ) );
 		$cors->sendHeadDiscoveryHeaders();
@@ -458,7 +459,7 @@ class RestCorsTest {
 			'https://user:pass@central.inmotionhosting.com',
 			'https://central.inmotionhosting.com',
 		);
-		$cors = $this->newCors( $candidates );
+		$cors       = $this->newCors( $candidates );
 
 		$this->emitter->reset();
 		$this->serveRest( $cors, '/bgc/v1', '*' );
@@ -729,7 +730,7 @@ class RestCorsTest {
 	 */
 	protected function captureErrors( $callback ) {
 		$errors = array();
-		set_error_handler(
+		set_error_handler( // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- The test asserts that a missing configs service raises nothing.
 			function ( $severity, $message, $file, $line ) use ( &$errors ) {
 				$errors[] = $message . ' in ' . basename( $file ) . ':' . $line;
 
@@ -789,6 +790,7 @@ class RestCorsTest {
 	/**
 	 * Fail when the production Cors class is missing.
 	 *
+	 * @throws Exception When the Cors class is missing.
 	 * @return void
 	 */
 	protected function requireCors() {
@@ -925,6 +927,7 @@ class RestCorsTest {
 	 * Assert ACAO is never *.
 	 *
 	 * @param RecordingHeaderEmitter $emitter Emitter.
+	 * @throws Exception When a wildcard ACAO is sent.
 	 * @return void
 	 */
 	protected function assertNoWildcardAcao( $emitter ) {
@@ -1010,6 +1013,7 @@ class RestCorsTest {
 	 *
 	 * @param bool   $condition Condition.
 	 * @param string $message   Failure message.
+	 * @throws Exception When the condition is false.
 	 * @return void
 	 */
 	protected function assertTrue( $condition, $message ) {
@@ -1024,6 +1028,7 @@ class RestCorsTest {
 	 * @param mixed  $expected Expected value.
 	 * @param mixed  $actual   Actual value.
 	 * @param string $message  Failure message.
+	 * @throws Exception When the values differ.
 	 * @return void
 	 */
 	protected function assertSame( $expected, $actual, $message ) {

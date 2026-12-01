@@ -23,7 +23,7 @@ class Central_Connect_Config {
 	/**
 	 * File-based configs, without the stored bg_connect_configs option.
 	 *
-	 * setup_configs() applies boldgrid_connect_config_setup_configs, and that
+	 * The setup_configs() method applies boldgrid_connect_config_setup_configs, and that
 	 * filter copies central_url out of the writable option. CORS must not use
 	 * that copy. This method reads only the shipped file and config.local.php.
 	 *

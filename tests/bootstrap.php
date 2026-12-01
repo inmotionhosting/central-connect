@@ -5,8 +5,8 @@
  * @package Central_Connect
  */
 
-error_reporting( E_ALL );
-ini_set( 'display_errors', '1' );
+error_reporting( E_ALL ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_error_reporting, WordPress.PHP.DevelopmentFunctions.prevent_path_disclosure_error_reporting -- CLI harness, not a web response.
+ini_set( 'display_errors', '1' ); // phpcs:ignore WordPress.PHP.IniSet.display_errors_Disallowed -- WordPress is not loaded; WP_DEBUG_DISPLAY does not exist here.
 
 // The plugin autoloader exits unless ABSPATH is defined; without it this runner prints nothing.
 if ( ! defined( 'ABSPATH' ) ) {
@@ -120,8 +120,8 @@ if ( ! function_exists( 'apply_filters' ) ) {
 
 		foreach ( $priorities as $callbacks ) {
 			foreach ( $callbacks as $entry ) {
-				$pass     = array_slice( $args, 0, $entry['accepted_args'] );
-				$args[0]  = call_user_func_array( $entry['callback'], $pass );
+				$pass    = array_slice( $args, 0, $entry['accepted_args'] );
+				$args[0] = call_user_func_array( $entry['callback'], $pass );
 			}
 		}
 
@@ -176,6 +176,31 @@ if ( ! function_exists( 'wp_unslash' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wp_parse_url' ) ) {
+	/**
+	 * Minimal wp_parse_url stand-in.
+	 *
+	 * @param string $url       URL.
+	 * @param int    $component PHP_URL_* component, or -1 for all parts.
+	 * @return array|string|int|null|false
+	 */
+	function wp_parse_url( $url, $component = -1 ) {
+		return parse_url( (string) $url, $component );
+	}
+}
+
+if ( ! function_exists( 'esc_html' ) ) {
+	/**
+	 * Minimal esc_html stand-in for the CLI test runner.
+	 *
+	 * @param string $text Raw text.
+	 * @return string
+	 */
+	function esc_html( $text ) {
+		return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' );
+	}
+}
+
 if ( ! function_exists( 'get_http_origin' ) ) {
 	/**
 	 * Minimal get_http_origin stand-in.
@@ -185,7 +210,7 @@ if ( ! function_exists( 'get_http_origin' ) ) {
 	function get_http_origin() {
 		$origin = '';
 		if ( ! empty( $_SERVER['HTTP_ORIGIN'] ) ) {
-			$origin = $_SERVER['HTTP_ORIGIN'];
+			$origin = sanitize_text_field( wp_unslash( $_SERVER['HTTP_ORIGIN'] ) );
 		}
 
 		return apply_filters( 'http_origin', $origin );

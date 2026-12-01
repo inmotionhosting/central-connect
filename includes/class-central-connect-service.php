@@ -49,7 +49,7 @@ abstract class Central_Connect_Service {
 	/**
 	 * Whether a service has been registered.
 	 *
-	 * get() indexes the service array and warns when the name is absent.
+	 * The get() method indexes the service array and warns when the name is absent.
 	 * Callers that can run before register() must use has() first.
 	 *
 	 * @since 2.1.0

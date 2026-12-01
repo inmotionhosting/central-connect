@@ -8,12 +8,14 @@
  * @package Central_Connect
  */
 
-require_once __DIR__ . '/bootstrap.php';
+$central_connect_tests_dir = __DIR__;
 
-$test   = new RestCorsTest();
-$methods = get_class_methods( $test );
-$passed  = 0;
-$failed  = 0;
+require_once $central_connect_tests_dir . '/bootstrap.php';
+
+$test     = new RestCorsTest();
+$methods  = get_class_methods( $test );
+$passed   = 0;
+$failed   = 0;
 $failures = array();
 
 foreach ( $methods as $method ) {
@@ -25,22 +27,22 @@ foreach ( $methods as $method ) {
 		$test->setUp();
 		$test->$method();
 		$test->tearDown();
-		echo 'PASS  ' . $method . PHP_EOL;
-		$passed++;
+		echo 'PASS  ' . esc_html( $method ) . PHP_EOL;
+		++$passed;
 	} catch ( Exception $e ) {
 		$test->tearDown();
-		echo 'FAIL  ' . $method . ': ' . $e->getMessage() . PHP_EOL;
-		$failed++;
+		echo 'FAIL  ' . esc_html( $method ) . ': ' . esc_html( $e->getMessage() ) . PHP_EOL;
+		++$failed;
 		$failures[] = $method . ': ' . $e->getMessage();
 	}
 }
 
-echo PHP_EOL . $passed . ' passed, ' . $failed . ' failed' . PHP_EOL;
+echo PHP_EOL . esc_html( (string) $passed ) . ' passed, ' . esc_html( (string) $failed ) . ' failed' . PHP_EOL;
 
 if ( $failed > 0 ) {
 	echo PHP_EOL . 'Failures:' . PHP_EOL;
 	foreach ( $failures as $failure ) {
-		echo ' - ' . $failure . PHP_EOL;
+		echo ' - ' . esc_html( $failure ) . PHP_EOL;
 	}
 	exit( 1 );
 }

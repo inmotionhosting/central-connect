@@ -54,8 +54,8 @@ class Cors {
 	 * @param array       $allowlistCandidates Extra origin candidates.
 	 */
 	public function __construct( $emitter = null, $allowlistCandidates = array() ) {
-		$this->emitter          = $emitter;
-		$this->extraCandidates  = is_array( $allowlistCandidates ) ? $allowlistCandidates : array();
+		$this->emitter         = $emitter;
+		$this->extraCandidates = is_array( $allowlistCandidates ) ? $allowlistCandidates : array();
 	}
 
 	/**
@@ -63,13 +63,13 @@ class Cors {
 	 *
 	 * @since 2.0.7
 	 *
-	 * @param mixed             $served  Whether the request was already served.
-	 * @param mixed             $result  REST result.
-	 * @param \WP_REST_Request  $request Request.
-	 * @param \WP_REST_Server   $server  Server.
+	 * @param mixed            $served  Whether the request was already served.
+	 * @param mixed            $result  REST result.
+	 * @param \WP_REST_Request $request Request.
+	 * @param \WP_REST_Server  $server  Server.
 	 * @return mixed Unchanged $served.
 	 */
-	public function sendRestCorsHeaders( $served, $result, $request, $server ) {
+	public function sendRestCorsHeaders( $served, $result, $request, $server ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.FoundAfterLastUsed -- rest_pre_serve_request always passes the server.
 		$route = '';
 		if ( is_object( $request ) && method_exists( $request, 'get_route' ) ) {
 			$route = $request->get_route();
@@ -80,9 +80,9 @@ class Cors {
 
 		$this->scrubCorsHeaders();
 
-		$origin     = $this->requestOrigin( $request );
-		$canonical  = $this->canonicalizeOrigin( $origin );
-		$allowed    = $this->isAllowedOrigin( $canonical );
+		$origin    = $this->requestOrigin( $request );
+		$canonical = $this->canonicalizeOrigin( $origin );
+		$allowed   = $this->isAllowedOrigin( $canonical );
 
 		$this->mergeVaryOrigin();
 
@@ -156,7 +156,7 @@ class Cors {
 			}
 		}
 		if ( ! empty( $_SERVER['HTTP_ORIGIN'] ) && is_string( $_SERVER['HTTP_ORIGIN'] ) ) {
-			return wp_unslash( $_SERVER['HTTP_ORIGIN'] );
+			return sanitize_text_field( wp_unslash( $_SERVER['HTTP_ORIGIN'] ) );
 		}
 
 		return '';
@@ -204,7 +204,7 @@ class Cors {
 			return '';
 		}
 
-		$parts = parse_url( $value );
+		$parts = wp_parse_url( $value );
 		if ( ! is_array( $parts ) ) {
 			return '';
 		}

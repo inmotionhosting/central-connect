@@ -46,6 +46,15 @@
 	<!-- Legacy file names loaded by path from other files and older installs. -->
 	<rule ref="WordPress.Files.FileName.NotHyphenatedLowercase">
 		<exclude-pattern>*/includes/config/config.*.php</exclude-pattern>
+		<exclude-pattern>*/tests/*</exclude-pattern>
+	</rule>
+	<!-- The CLI harness defines WordPress stand-ins and test doubles in one bootstrap. -->
+	<rule ref="Universal.Files.SeparateFunctionsFromOO.Mixed">
+		<exclude-pattern>*/tests/*</exclude-pattern>
+	</rule>
+	<!-- Assertion messages print expected and actual values with var_export(). -->
+	<rule ref="WordPress.PHP.DevelopmentFunctions.error_log_var_export">
+		<exclude-pattern>*/tests/*</exclude-pattern>
 	</rule>
 	<rule ref="WordPress.Files.FileName.InvalidClassFileName">
 		<exclude-pattern>*/includes/class-central-connect-upgrader.php</exclude-pattern>
