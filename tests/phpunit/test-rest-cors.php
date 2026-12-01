@@ -2,10 +2,9 @@
 /**
  * Tests for the REST CORS policy as wired into a real WordPress REST response.
  *
- * WordPress core's rest_send_cors_headers() runs on rest_pre_serve_request and
- * reflects any Origin together with Access-Control-Allow-Credentials. The
- * plugin hooks the same filter at PHP_INT_MAX and must leave only allowlisted
- * origins, without credentials, and a single Vary header.
+ * The PHPUnit process uses the CLI SAPI, which drops headers and has already
+ * printed the WordPress bootstrap banner. These tests ask a PHP built-in
+ * server, where header_remove() is visible in headers_list(), to serve /bgc/v1.
  *
  * @package Central_Connect
  */
@@ -14,11 +13,6 @@
  * Class: Test_Rest_Cors
  */
 class Test_Rest_Cors extends Central_Connect_Test_Case {
-
-	/**
-	 * Route used to drive the response; the namespace index needs no auth.
-	 */
-	const ROUTE = '/bgc/v1';
 
 	/**
 	 * Built-in production portal origin that is always allowlisted.
@@ -31,61 +25,59 @@ class Test_Rest_Cors extends Central_Connect_Test_Case {
 	const EVIL_ORIGIN = 'https://evil.example';
 
 	/**
-	 * Headers that core had already sent when the plugin's filter was reached.
+	 * Built-in server process.
 	 *
-	 * @var string[]|null
+	 * @var resource|null
 	 */
-	private $headers_before_plugin = null;
+	private static $server = null;
 
 	/**
-	 * Start every test with no leftover headers and a request that carries no Origin.
+	 * Port the built-in server is listening on.
+	 *
+	 * @var int
 	 */
-	public function set_up() {
-		parent::set_up();
+	private static $port = 0;
 
-		header_remove();
-		$this->headers_before_plugin = null;
+	/**
+	 * Path of the built-in server's stdout and stderr.
+	 *
+	 * @var string
+	 */
+	private static $log = '';
 
-		$_SERVER['REQUEST_METHOD'] = 'GET';
-		unset( $_SERVER['HTTP_ORIGIN'] );
-
-		$this->require_header_recording();
+	/**
+	 * Start the header-capable server before the CORS tests run.
+	 */
+	public static function set_up_before_class() {
+		parent::set_up_before_class();
+		self::start_server();
 	}
 
 	/**
-	 * Remove headers, request globals and any rebuilt configs service.
+	 * Stop the built-in server.
 	 */
-	public function tear_down() {
-		header_remove();
-		unset( $_SERVER['HTTP_ORIGIN'] );
-		$_SERVER['REQUEST_METHOD'] = 'GET';
-
-		// Put the configs service back to what the plugin registers without test overrides.
-		remove_all_filters( 'boldgrid_connect_config_setup_configs', 20 );
-		$config = new Central_Connect_Config();
-		$config->setup_configs();
-
-		parent::tear_down();
+	public static function tear_down_after_class() {
+		self::stop_server();
+		parent::tear_down_after_class();
 	}
 
 	/**
 	 * An unlisted Origin must end up with neither ACAO nor credentials, although core added both first.
 	 */
 	public function test_unlisted_origin_has_no_acao_or_credentials_after_core_added_them() {
-		$this->snapshot_headers_before_plugin();
+		$report  = $this->scenario( 'unlisted' );
+		$headers = $report['headers'];
+		$before  = $report['before'];
 
-		$headers = $this->serve_with_origin( self::EVIL_ORIGIN );
-
-		$this->assertNotNull( $this->headers_before_plugin, 'The probe on rest_pre_serve_request must have run.' );
-		$before = $this->header_values( $this->headers_before_plugin, 'Access-Control-Allow-Origin' );
+		$this->assertIsArray( $before, 'The probe on rest_pre_serve_request must have run.' );
 		$this->assertSame(
 			array( self::EVIL_ORIGIN ),
-			$before,
+			$this->header_values( $before, 'Access-Control-Allow-Origin' ),
 			'Core rest_send_cors_headers() should have reflected the Origin before the plugin ran.'
 		);
 		$this->assertSame(
 			array( 'true' ),
-			$this->header_values( $this->headers_before_plugin, 'Access-Control-Allow-Credentials' ),
+			$this->header_values( $before, 'Access-Control-Allow-Credentials' ),
 			'Core should have added Access-Control-Allow-Credentials before the plugin ran.'
 		);
 
@@ -97,7 +89,7 @@ class Test_Rest_Cors extends Central_Connect_Test_Case {
 	 * An allowlisted Origin gets an exact ACAO and never credentials.
 	 */
 	public function test_allowlisted_origin_gets_exact_acao_and_no_credentials() {
-		$headers = $this->serve_with_origin( self::BUILTIN_ORIGIN );
+		$headers = $this->scenario( 'allowlisted' )['headers'];
 
 		$this->assertSame(
 			array( self::BUILTIN_ORIGIN ),
@@ -111,9 +103,9 @@ class Test_Rest_Cors extends Central_Connect_Test_Case {
 	 * The final response carries exactly one Vary header and it names Origin.
 	 */
 	public function test_final_headers_have_a_single_vary_header_with_origin() {
-		$headers = $this->serve_with_origin( self::EVIL_ORIGIN );
+		$headers = $this->scenario( 'vary_unlisted' )['headers'];
+		$vary    = $this->header_values( $headers, 'Vary' );
 
-		$vary = $this->header_values( $headers, 'Vary' );
 		$this->assertCount( 1, $vary, 'Expected exactly one Vary header, got: ' . implode( '; ', $headers ) );
 		$this->assertContains( 'origin', $this->tokens( $vary[0] ), 'Vary must include Origin: ' . $vary[0] );
 	}
@@ -122,43 +114,31 @@ class Test_Rest_Cors extends Central_Connect_Test_Case {
 	 * A single Vary header is also kept for an allowlisted Origin.
 	 */
 	public function test_allowlisted_origin_response_has_a_single_vary_header_with_origin() {
-		$headers = $this->serve_with_origin( self::BUILTIN_ORIGIN );
+		$headers = $this->scenario( 'vary_allowlisted' )['headers'];
+		$vary    = $this->header_values( $headers, 'Vary' );
 
-		$vary = $this->header_values( $headers, 'Vary' );
 		$this->assertCount( 1, $vary, 'Expected exactly one Vary header, got: ' . implode( '; ', $headers ) );
 		$this->assertContains( 'origin', $this->tokens( $vary[0] ), 'Vary must include Origin: ' . $vary[0] );
 	}
 
 	/**
 	 * A stored bg_connect_configs option must not widen the CORS allowlist.
-	 *
-	 * The plugin snapshots the option when constructed, so the next request is
-	 * reproduced by rebuilding the configs service from the stored option.
 	 */
 	public function test_stored_option_urls_do_not_widen_cors() {
+		$report     = $this->scenario( 'stored' );
 		$not_portal = 'https://not-a-central-portal.example';
 		$brand      = 'https://brand-not-central.example';
 
-		$stored = array(
-			'central_url' => $not_portal,
-			'branding'    => array(
-				'Test Brand' => array(
-					'central_url' => $brand,
-				),
-			),
-		);
-		update_option( 'bg_connect_configs', $stored );
-		$this->rebuild_configs_from_stored_option( $stored );
+		$this->assertSame( $not_portal, $report['central_url'], 'Precondition: configs central_url must come from the stored option.' );
+		$this->assertSame( $brand, $report['brand_url'], 'Precondition: configs branding central_url must come from the stored option.' );
 
-		// The precondition: the configs service the Cors class reads now carries both URLs.
-		$configs = Central_Connect_Service::get( 'configs' );
-		$this->assertSame( $not_portal, $configs['central_url'], 'Precondition: configs central_url must come from the stored option.' );
-		$this->assertSame( $brand, $configs['branding']['Test Brand']['central_url'], 'Precondition: configs branding central_url must come from the stored option.' );
-
-		foreach ( array( $not_portal, $brand ) as $origin ) {
-			header_remove();
-			$headers = $this->serve_with_origin( $origin );
-
+		foreach (
+			array(
+				'not_portal' => $not_portal,
+				'brand'      => $brand,
+			) as $key => $origin
+		) {
+			$headers = $report[ $key ]['headers'];
 			$this->assertSame(
 				array(),
 				$this->header_values( $headers, 'Access-Control-Allow-Origin' ),
@@ -167,8 +147,7 @@ class Test_Rest_Cors extends Central_Connect_Test_Case {
 			$this->assertSame( array(), $this->header_values( $headers, 'Access-Control-Allow-Credentials' ), 'ACAC must not be sent for ' . $origin );
 		}
 
-		header_remove();
-		$headers = $this->serve_with_origin( self::BUILTIN_ORIGIN );
+		$headers = $report['builtin']['headers'];
 		$this->assertSame(
 			array( self::BUILTIN_ORIGIN ),
 			$this->header_values( $headers, 'Access-Control-Allow-Origin' ),
@@ -177,97 +156,129 @@ class Test_Rest_Cors extends Central_Connect_Test_Case {
 	}
 
 	/**
-	 * Re-register the configs service as a later request would, with the stored option applied.
+	 * Start php -S and wait until WordPress has booted inside it.
 	 *
-	 * Mirrors the plugin's boldgrid_connect_config_setup_configs override, which
-	 * applies the stored central_url, and also carries the stored branding so the
-	 * option's branding central_url is present in the registered configs array.
-	 * The stored value is passed in rather than read with get_option() because
-	 * that filter would re-enter setup_configs().
-	 *
-	 * @param array $stored Value stored in bg_connect_configs.
+	 * @throws RuntimeException When the server cannot be started or booted.
 	 */
-	private function rebuild_configs_from_stored_option( array $stored ) {
-		add_filter(
-			'boldgrid_connect_config_setup_configs',
-			function ( $configs ) use ( $stored ) {
-				if ( ! empty( $stored['central_url'] ) ) {
-					$configs['central_url'] = $stored['central_url'];
-				}
-				if ( ! empty( $stored['branding'] ) ) {
-					$existing            = ! empty( $configs['branding'] ) && is_array( $configs['branding'] ) ? $configs['branding'] : array();
-					$configs['branding'] = array_merge( $existing, $stored['branding'] );
-				}
+	private static function start_server() {
+		$socket = stream_socket_server( 'tcp://127.0.0.1:0', $errno, $errstr );
+		if ( false === $socket ) {
+			throw new RuntimeException( 'Could not reserve a port: ' . $errstr );
+		}
+		$address = stream_socket_get_name( $socket, false );
+		fclose( $socket );
+		self::$port = (int) substr( strrchr( $address, ':' ), 1 );
 
-				return $configs;
-			},
-			20
-		);
-
-		$config = new Central_Connect_Config();
-		$config->setup_configs();
-	}
-
-	/**
-	 * Record the headers present when the plugin's callback is about to run.
-	 */
-	private function snapshot_headers_before_plugin() {
-		add_filter(
-			'rest_pre_serve_request',
-			function ( $served ) {
-				$this->headers_before_plugin = $this->current_headers();
-
-				return $served;
-			},
-			PHP_INT_MAX - 1
-		);
-	}
-
-	/**
-	 * Serve a real REST response through the server and return the final header lines.
-	 *
-	 * @param string $origin Origin request header.
-	 * @return string[] Header lines, e.g. "Vary: Origin".
-	 */
-	private function serve_with_origin( $origin ) {
-		$_SERVER['HTTP_ORIGIN']    = $origin;
-		$_SERVER['REQUEST_METHOD'] = 'GET';
-
-		$server = rest_get_server();
-
-		ob_start();
-		$server->serve_request( self::ROUTE );
-		ob_end_clean();
-
-		return $this->current_headers();
-	}
-
-	/**
-	 * Header lines currently queued for the response.
-	 *
-	 * @return string[]
-	 */
-	private function current_headers() {
-		if ( function_exists( 'xdebug_get_headers' ) ) {
-			return xdebug_get_headers();
+		$script    = __DIR__ . '/rest-cors-probe.php';
+		self::$log = rtrim( sys_get_temp_dir(), '/\\' ) . '/central-connect-cors-server.log';
+		$handle    = fopen( self::$log, 'wb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		if ( false === $handle ) {
+			throw new RuntimeException( 'Could not open the CORS server log.' );
 		}
 
-		return headers_list();
+		$pipes        = array();
+		self::$server = proc_open( // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_proc_open -- Starts the local CORS probe server.
+			array( PHP_BINARY, '-S', '127.0.0.1:' . self::$port, $script ),
+			array(
+				0 => array( 'pipe', 'r' ),
+				1 => $handle,
+				2 => $handle,
+			),
+			$pipes
+		);
+		if ( isset( $pipes[0] ) && is_resource( $pipes[0] ) ) {
+			fclose( $pipes[0] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		}
+
+		if ( ! is_resource( self::$server ) ) {
+			throw new RuntimeException( 'Could not start the CORS probe server.' );
+		}
+
+		$deadline = time() + 120;
+		$last     = '';
+		do {
+			$last = self::http_get( '/?scenario=ping' );
+			$data = json_decode( $last, true );
+			if ( is_array( $data ) && ! empty( $data['ok'] ) ) {
+				return;
+			}
+			usleep( 200000 );
+		} while ( time() < $deadline );
+
+		$log = self::server_log();
+		self::stop_server();
+		throw new RuntimeException( 'CORS probe server did not boot. Last response: ' . $last . ' Log: ' . $log );
 	}
 
 	/**
-	 * Skip when this PHP SAPI cannot report headers set with header().
-	 *
-	 * The CLI SAPI ignores header() unless Xdebug (xdebug_get_headers) records it.
+	 * Stop the built-in server process.
 	 */
-	private function require_header_recording() {
-		header( 'X-Central-Connect-Probe: 1' );
-		$recorded = in_array( 'X-Central-Connect-Probe: 1', $this->current_headers(), true );
-		header_remove( 'X-Central-Connect-Probe' );
-
-		if ( ! $recorded ) {
-			$this->markTestSkipped( 'Response headers are not observable here; enable Xdebug (develop mode) so xdebug_get_headers() records header().' );
+	private static function stop_server() {
+		if ( is_resource( self::$server ) ) {
+			proc_terminate( self::$server );
+			proc_close( self::$server );
+			self::$server = null;
 		}
+	}
+
+	/**
+	 * Last chunk of the built-in server log.
+	 *
+	 * @return string
+	 */
+	private static function server_log() {
+		if ( '' === self::$log || ! is_readable( self::$log ) ) {
+			return '';
+		}
+		$log = file_get_contents( self::$log ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		if ( ! is_string( $log ) ) {
+			return '';
+		}
+		if ( strlen( $log ) > 4000 ) {
+			$log = substr( $log, -4000 );
+		}
+
+		return $log;
+	}
+
+	/**
+	 * Fetch one scenario report from the probe server.
+	 *
+	 * @param string $name Scenario slug.
+	 * @return array
+	 */
+	private function scenario( $name ) {
+		$body = self::http_get( '/?scenario=' . rawurlencode( $name ) );
+		$data = json_decode( $body, true );
+		$this->assertIsArray( $data, 'Probe did not return JSON: ' . $body );
+		$this->assertArrayNotHasKey( 'error', $data, isset( $data['error'] ) ? $data['error'] : '' );
+
+		return $data;
+	}
+
+	/**
+	 * GET a path from the probe server.
+	 *
+	 * @param string $path Request path and query.
+	 * @return string
+	 */
+	private static function http_get( $path ) {
+		$context = stream_context_create(
+			array(
+				'http' => array(
+					'timeout'       => 60,
+					'ignore_errors' => true,
+				),
+			)
+		);
+		set_error_handler( '__return_true' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+		$body = file_get_contents( 'http://127.0.0.1:' . self::$port . $path, false, $context ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		restore_error_handler();
+		if ( false === $body ) {
+			return '';
+		}
+
+		return $body;
 	}
 
 	/**
