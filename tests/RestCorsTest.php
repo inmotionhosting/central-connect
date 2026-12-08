@@ -497,19 +497,41 @@ class RestCorsTest {
 	}
 
 	/**
-	 * Built-in production v2 portal origin is allowlisted without being injected.
+	 * Canonical portal origins and legacy aliases work without branding config.
 	 *
 	 * @return void
 	 */
-	public function testBuiltInV2PortalOriginIsAllowlisted() {
-		$cors = $this->newCors( array() );
-		$this->serveRest( $cors, '/bgc/v1', 'https://v2.central.inmotionhosting.com' );
-
-		$this->assertSame(
+	public function testBuiltInPortalOriginsAreAllowlisted() {
+		$cors    = $this->newCors( array() );
+		$origins = array(
+			'https://my.inmotionhosting.com',
+			'https://central.inmotionhosting.com',
+			'https://portal.testing.inmotionhosting.com',
+			'https://app.stage.central.inmotionhosting.com',
 			'https://v2.central.inmotionhosting.com',
-			$this->emitter->headerValue( 'Access-Control-Allow-Origin' ),
-			'built-in v2 portal origin must be allowlisted'
 		);
+
+		foreach ( $origins as $origin ) {
+			$this->emitter->reset();
+			$this->serveRest( $cors, '/bgc/v1', $origin );
+			$this->assertSame(
+				$origin,
+				$this->emitter->headerValue( 'Access-Control-Allow-Origin' ),
+				'built-in portal origin must be allowlisted'
+			);
+			$this->assertNoCredentials( $this->emitter );
+		}
+	}
+
+	/**
+	 * The staging allowlist entry does not match other staging subdomains.
+	 *
+	 * @return void
+	 */
+	public function testUnlistedStagingOriginIsDenied() {
+		$cors = $this->newCors( array() );
+		$this->serveRest( $cors, '/bgc/v1', 'https://other.testing.inmotionhosting.com' );
+		$this->assertNoAcao( $this->emitter );
 		$this->assertNoCredentials( $this->emitter );
 	}
 
