@@ -30,6 +30,19 @@ class Cors {
 	const BUILTIN_V2_ORIGIN = 'https://v2.central.inmotionhosting.com';
 
 	/**
+	 * Central portal origins that must remain valid when the branding link changes.
+	 *
+	 * @var string[]
+	 */
+	private const CENTRAL_PORTAL_ORIGINS = array(
+		'https://my.inmotionhosting.com',
+		'https://central.inmotionhosting.com',
+		'https://portal.testing.inmotionhosting.com',
+		'https://app.stage.central.inmotionhosting.com',
+		self::BUILTIN_V2_ORIGIN,
+	);
+
+	/**
 	 * Injectable header emitter, or null to use PHP header()/header_remove().
 	 *
 	 * @since 2.0.7
@@ -286,8 +299,7 @@ class Cors {
 	 * @return string[]
 	 */
 	protected function allowedOrigins() {
-		$candidates = array( self::BUILTIN_V2_ORIGIN );
-		$candidates = array_merge( $candidates, $this->configOriginCandidates() );
+		$candidates = array_merge( self::CENTRAL_PORTAL_ORIGINS, $this->configOriginCandidates() );
 		$candidates = array_merge( $candidates, $this->extraCandidates );
 
 		$filtered = apply_filters( 'central_connect_allowed_cors_origins', $candidates );
