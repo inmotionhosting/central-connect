@@ -456,7 +456,8 @@ class Token {
 			return false;
 		}
 
-		return 1 === preg_match( '/^[\x21-\x7E]+$/', $token );
+		// Browser launch grants are never eligible for a legacy token exchange.
+		return 1 === preg_match( '/^[\x21-\x7E]+$/', $token ) && ! LaunchGrant::isLaunchCredential( $token );
 	}
 
 	/**

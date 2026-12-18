@@ -43,7 +43,7 @@ class Central_Connect_Login {
 			function () use ( $login ) {
 				global $pagenow;
 
-				if ( 'wp-login.php' === $pagenow && get_option( 'boldgrid_api_key' ) ) {
+				if ( 'wp-login.php' === $pagenow && ( defined( 'CENTRAL_LAUNCH_CONFIG' ) || get_option( 'boldgrid_api_key' ) ) ) {
 					$login->authenticate();
 				}
 			},
@@ -87,6 +87,12 @@ class Central_Connect_Login {
 	 * @see wp_redirect()
 	 */
 	public function authenticate() {
+		// Presence enables signed mode, even when provisioning is broken. Never downgrade to browser tokens.
+		if ( defined( 'CENTRAL_LAUNCH_CONFIG' ) ) {
+			$this->authenticate_launch_grant();
+			return;
+		}
+
 		/**
 		 * This wp-login.php flow is authenticated by the Central token
 		 * (validated below), not by a WordPress nonce.
@@ -148,6 +154,70 @@ class Central_Connect_Login {
 	}
 
 	/**
+	 * Redeem a signed grant posted to wp-login.php. Other requests continue through stock WordPress.
+	 */
+	private function authenticate_launch_grant() {
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- The signed, single-use grant authenticates this cross-site POST.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Compare the request method exactly; never use it elsewhere.
+		if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || ! array_key_exists( 'central_launch_grant', $_POST ) ) {
+			return;
+		}
+
+		// Do not sanitize/normalize credential bytes. The verifier checks the strict wire format.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$grant = is_string( $_POST['central_launch_grant'] ) ? wp_unslash( $_POST['central_launch_grant'] ) : null;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Compare a literal selector, never redirect to it.
+		$setup_guide = 'w3tc-setup' === ( $_POST['destination'] ?? null );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+		nocache_headers();
+
+		$config = is_ssl() && null !== $grant ? $this->load_launch_config() : array();
+		$id     = $config['wp_user_id'] ?? null;
+		$user   = is_int( $id ) && $id > 0 ? get_user_by( 'id', $id ) : false;
+		if ( ! ( $user instanceof \WP_User ) || ! user_can( $user, 'manage_options' )
+			|| ( is_multisite() && ! is_user_member_of_blog( $user->ID ) )
+			|| ! \Central\Connect\Authentication\LaunchGrant::redeem( $grant, $config, 'wp-admin' ) ) {
+			wp_die( esc_html__( 'Central sign-in could not be completed.', 'central-connect' ), '', array( 'response' => 401 ) );
+			return;
+		}
+
+		$path = $setup_guide ? '/wp-admin/admin.php?page=w3tc_setup_guide' : '/wp-admin/';
+		$this->login( $user, $config['audience'] . $path, true );
+	}
+
+	/**
+	 * Read a bounded JSON object from the trusted, local wp-config.php setting.
+	 *
+	 * @return array
+	 */
+	private function load_launch_config() {
+		$path = CENTRAL_LAUNCH_CONFIG;
+		if ( ! is_string( $path ) || '' === $path || '/' !== $path[0] || false !== strpos( $path, "\0" ) ) {
+			return array();
+		}
+
+		$local = realpath( $path );
+		if ( false === $local || ! is_file( $local ) ) {
+			return array();
+		}
+
+		// Read one extra byte so oversized files fail closed rather than using a truncated prefix.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors
+		$json = @file_get_contents( $local, false, null, 0, 65537 );
+		if ( false === $json || strlen( $json ) > 65536 ) {
+			return array();
+		}
+
+		$config = json_decode( $json, false, 8 );
+		if ( ! ( $config instanceof \stdClass ) || ! ( ( $config->keys ?? null ) instanceof \stdClass ) ) {
+			return array();
+		}
+
+		$config->keys = (array) $config->keys;
+		return (array) $config;
+	}
+
+	/**
 	 * Log the user in.
 	 *
 	 * @since 1.0.0
@@ -157,14 +227,34 @@ class Central_Connect_Login {
 	 * @see wp_set_auth_cookie()
 	 * @see wp_safe_redirect()
 	 *
-	 * @param Wp_User $user         WordPress user object.
-	 * @param string  $redirect_url URL address for redirection.
+	 * @param Wp_User $user          WordPress user object.
+	 * @param string  $redirect_url  URL address for redirection.
+	 * @param bool    $signed_launch Whether to issue a short, HTTPS-only browser session.
 	 */
-	protected function login( $user, $redirect_url ) {
+	protected function login( $user, $redirect_url, $signed_launch = false ) {
 		wp_clear_auth_cookie();
 		wp_set_current_user( $user->ID );
-		wp_set_auth_cookie( $user->ID, true );
-		wp_safe_redirect( $redirect_url );
+		if ( $signed_launch ) {
+			$limit  = static function ( $duration ) {
+				return min( (int) $duration, 30 * MINUTE_IN_SECONDS );
+			};
+			$secure = static function () {
+				return true;
+			};
+			add_filter( 'auth_cookie_expiration', $limit, PHP_INT_MAX );
+			add_filter( 'secure_auth_cookie', $secure, PHP_INT_MAX );
+			add_filter( 'secure_logged_in_cookie', $secure, PHP_INT_MAX );
+			try {
+				wp_set_auth_cookie( $user->ID, false, true );
+			} finally {
+				remove_filter( 'auth_cookie_expiration', $limit, PHP_INT_MAX );
+				remove_filter( 'secure_auth_cookie', $secure, PHP_INT_MAX );
+				remove_filter( 'secure_logged_in_cookie', $secure, PHP_INT_MAX );
+			}
+		} else {
+			wp_set_auth_cookie( $user->ID, true );
+		}
+		wp_safe_redirect( $redirect_url, $signed_launch ? 303 : 302 );
 		exit;
 	}
 
