@@ -37,6 +37,7 @@ class Server {
 		// Setup plugin Routes.
 		$pluginRouter = new Connect\Plugin\Router();
 		$pluginRouter->register();
+		( new Connect\Plugin\Optimize() )->register();
 
 		// Setup Theme Routes.
 		$themeRouter = new Connect\Theme\Router();

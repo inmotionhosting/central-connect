@@ -171,7 +171,7 @@ class Central_Connect_Login {
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 		nocache_headers();
 
-		$config = is_ssl() && null !== $grant ? $this->load_launch_config() : array();
+		$config = is_ssl() && null !== $grant ? \Central\Connect\Authentication\LaunchConfig::load() : array();
 		$id     = $config['wp_user_id'] ?? null;
 		$user   = is_int( $id ) && $id > 0 ? get_user_by( 'id', $id ) : false;
 		if ( ! ( $user instanceof \WP_User ) || ! user_can( $user, 'manage_options' )
@@ -210,38 +210,6 @@ class Central_Connect_Login {
 		return user_can( $user, 'install_plugins' )
 			? '/wp-admin/plugin-install.php?tab=search&type=term&s=w3-total-cache'
 			: $manage_path;
-	}
-
-	/**
-	 * Read a bounded JSON object from the trusted, local wp-config.php setting.
-	 *
-	 * @return array
-	 */
-	private function load_launch_config() {
-		$path = CENTRAL_LAUNCH_CONFIG;
-		if ( ! is_string( $path ) || '' === $path || '/' !== $path[0] || false !== strpos( $path, "\0" ) ) {
-			return array();
-		}
-
-		$local = realpath( $path );
-		if ( false === $local || ! is_file( $local ) ) {
-			return array();
-		}
-
-		// Read one extra byte so oversized files fail closed rather than using a truncated prefix.
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPress.PHP.NoSilencedErrors
-		$json = @file_get_contents( $local, false, null, 0, 65537 );
-		if ( false === $json || strlen( $json ) > 65536 ) {
-			return array();
-		}
-
-		$config = json_decode( $json, false, 8 );
-		if ( ! ( $config instanceof \stdClass ) || ! ( ( $config->keys ?? null ) instanceof \stdClass ) ) {
-			return array();
-		}
-
-		$config->keys = (array) $config->keys;
-		return (array) $config;
 	}
 
 	/**

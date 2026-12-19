@@ -17,7 +17,7 @@ final class LaunchGrant {
 	private const CLOCK_SKEW      = 5;
 	private const REPLAY_BUFFER   = 120;
 	private const REPLAY_CAPACITY = 4096;
-	private const SCOPES          = array( 'wp-admin', 'files', 'database', 'goaccess' );
+	private const SCOPES          = array( 'wp-admin', 'files', 'database', 'goaccess', 'w3tc-status', 'w3tc-enable', 'w3tc-remove' );
 	private const TYPE            = 'central-launch+jwt';
 
 	/**

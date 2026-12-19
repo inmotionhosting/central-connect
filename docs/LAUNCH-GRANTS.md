@@ -33,6 +33,16 @@ Send a compact JWS using unpadded base64url and an RS256 signature. Its protecte
 
 WordPress accepts only `wp-admin`, submitted as the `central_launch_grant` form field in an HTTPS POST to `<audience>/wp-login.php`. It ignores request-supplied user IDs and redirect URLs. By default it sends the browser to the configured installation's `/wp-admin/`. For administrators who can manage plugins, `destination=w3tc-setup` opens the W3 Total Cache setup guide if the plugin is active, Installed Plugins if it is inactive, or Add Plugins if it is missing and the administrator can install it. `destination=w3tc-manage` opens Installed Plugins filtered to W3 Total Cache. Installation, activation and removal use native WordPress controls and permissions, without a Central REST token exchange. The WordPress cookie is non-remembered and the session is limited to 30 minutes. Behind a TLS terminator, configure WordPress to recognize HTTPS through the trusted proxy.
 
+Central can manage W3 Total Cache inline using HTTPS POST to the installation's
+`bgc/v1/optimize` REST route with a JSON `{ "action": "...", "grant": "..." }`
+body. `status`, `enable`, and `remove` require distinct `w3tc-status`,
+`w3tc-enable`, and `w3tc-remove` grants, respectively. The route returns only
+installation/activation state and never issues a cookie or a general REST
+token. The site administrator must have the corresponding WordPress plugin
+capabilities. The plugin file and official package are fixed on the server;
+plugin changes on multisite or sites needing filesystem credentials must be
+made in WordPress Admin.
+
 Cloud Apps can load `src/Authentication/LaunchGrant.php` from a trusted absolute filesystem path without loading WordPress. Call `Central\Connect\Authentication\LaunchGrant::redeem($grant, $config, $scope)` with the trusted JSON configuration as an associative array and the handler's fixed scope. `true` means the grant was verified and consumed; do not retry that grant to create another session.
 
 ## Rollout
