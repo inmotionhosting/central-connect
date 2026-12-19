@@ -241,7 +241,7 @@ class Central_Connect {
 				if ( defined( 'CENTRAL_LAUNCH_CONFIG' ) ) {
 					unset( $value['asset_server'] );
 				}
-				$conf  = \Central_Connect_Service::get( 'configs' );
+				$conf = \Central_Connect_Service::get( 'configs' );
 
 				$confs = ! empty( $conf ) ? array_merge( $conf, $value ) : $value;
 
