@@ -189,14 +189,34 @@ class Test_Launch_Grant_Login extends Central_Connect_Test_Case {
 			wp_set_current_user( 0 );
 			$this->assert_denied( $login );
 
-			$_POST['central_launch_grant'] = $fixture->grant();
-			$_POST['destination']          = 'w3tc-setup';
+			$plugin = 'w3-total-cache/w3-total-cache.php';
+			$manage = '/wp-admin/plugins.php?s=W3%20Total%20Cache';
+			$cases  = array(
+				array( 'w3tc-setup', false, false, '/wp-admin/plugin-install.php?tab=search&type=term&s=w3-total-cache' ),
+				array( 'w3tc-setup', true, false, $manage ),
+				array( 'w3tc-setup', true, true, '/wp-admin/admin.php?page=w3tc_setup_guide' ),
+				array( 'w3tc-manage', true, true, $manage ),
+				array( 'https://untrusted.example/', true, true, '/wp-admin/' ),
+			);
+			$active = get_option( 'active_plugins' );
 			try {
-				$login->authenticate();
-				$this->fail( 'Expected the signed setup guide launch to redirect.' );
-			} catch ( Central_Connect_Test_Launch_Redirect $e ) {
-				$this->assertSame( $config['audience'] . '/wp-admin/admin.php?page=w3tc_setup_guide', $e->getMessage() );
-				$this->assertSame( 303, $e->getCode() );
+				foreach ( $cases as list( $destination, $installed, $activated, $expected ) ) {
+					// Seed core's plugin cache without writing a plugin to the test filesystem.
+					wp_cache_set( 'plugins', array( '' => $installed ? array( $plugin => array( 'Name' => 'W3 Total Cache' ) ) : array() ), 'plugins' );
+					update_option( 'active_plugins', $activated ? array_merge( $active, array( $plugin ) ) : $active );
+					$_POST['central_launch_grant'] = $fixture->grant();
+					$_POST['destination']          = $destination;
+					try {
+						$login->authenticate();
+						$this->fail( 'Expected the signed Optimize launch to redirect.' );
+					} catch ( Central_Connect_Test_Launch_Redirect $e ) {
+						$this->assertSame( $config['audience'] . $expected, $e->getMessage() );
+						$this->assertSame( 303, $e->getCode() );
+					}
+				}
+			} finally {
+				wp_cache_delete( 'plugins', 'plugins' );
+				update_option( 'active_plugins', $active );
 			}
 			$this->assertCount( 0, $this->http_requests );
 

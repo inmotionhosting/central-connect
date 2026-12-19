@@ -166,8 +166,8 @@ class Central_Connect_Login {
 		// Do not sanitize/normalize credential bytes. The verifier checks the strict wire format.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$grant = is_string( $_POST['central_launch_grant'] ) ? wp_unslash( $_POST['central_launch_grant'] ) : null;
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Compare a literal selector, never redirect to it.
-		$setup_guide = 'w3tc-setup' === ( $_POST['destination'] ?? null );
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Only literal selectors are recognized, never redirect to input.
+		$destination = $_POST['destination'] ?? null;
 		// phpcs:enable WordPress.Security.NonceVerification.Missing
 		nocache_headers();
 
@@ -181,8 +181,35 @@ class Central_Connect_Login {
 			return;
 		}
 
-		$path = $setup_guide ? '/wp-admin/admin.php?page=w3tc_setup_guide' : '/wp-admin/';
-		$this->login( $user, $config['audience'] . $path, true );
+		$this->login( $user, $config['audience'] . $this->launch_admin_path( $destination, $user ), true );
+	}
+
+	/**
+	 * Resolve Optimize to a native WordPress screen without requiring the legacy REST exchange.
+	 *
+	 * @param mixed    $destination WordPress screen selector from the launch form.
+	 * @param \WP_User $user        Administrator bound to the signed grant.
+	 * @return string Fixed path relative to the configured site.
+	 */
+	private function launch_admin_path( $destination, $user ) {
+		if ( ! in_array( $destination, array( 'w3tc-setup', 'w3tc-manage' ), true ) || ! user_can( $user, 'activate_plugins' ) ) {
+			return '/wp-admin/';
+		}
+
+		$manage_path = '/wp-admin/plugins.php?s=W3%20Total%20Cache';
+		if ( 'w3tc-manage' === $destination ) {
+			return $manage_path;
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		$plugin = 'w3-total-cache/w3-total-cache.php';
+		if ( array_key_exists( $plugin, get_plugins() ) ) {
+			return is_plugin_active( $plugin ) ? '/wp-admin/admin.php?page=w3tc_setup_guide' : $manage_path;
+		}
+
+		return user_can( $user, 'install_plugins' )
+			? '/wp-admin/plugin-install.php?tab=search&type=term&s=w3-total-cache'
+			: $manage_path;
 	}
 
 	/**
