@@ -98,6 +98,16 @@ class Test_Launch_Grant_Login extends Central_Connect_Test_Case {
 
 			// The same REST credential still works in REST, but a launch grant does not.
 			rest_get_server();
+			$legacy_exchange = $this->rest(
+				'POST',
+				'/bgc/v1/auth',
+				array(
+					'token'          => 'legacy-token',
+					'environment_id' => 'env-1',
+				)
+			);
+			$this->assertSame( 403, $legacy_exchange->get_status() );
+			$this->assertFalse( $login->remote_validate( 'legacy-token' ) );
 			$exchange = $this->rest(
 				'POST',
 				'/bgc/v1/auth',

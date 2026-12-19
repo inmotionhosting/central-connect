@@ -272,6 +272,10 @@ class Central_Connect_Login {
 	 * @return bool
 	 */
 	public function remote_validate( $token ) {
+		if ( defined( 'CENTRAL_LAUNCH_CONFIG' ) ) {
+			return false;
+		}
+
 		/**
 		 * Same guard as the environment-token path: this is reachable by any
 		 * visitor through wp-login.php, so never contact Central for a site

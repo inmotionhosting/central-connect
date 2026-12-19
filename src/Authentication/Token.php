@@ -190,6 +190,14 @@ class Token {
 			);
 		}
 
+		if ( defined( 'CENTRAL_LAUNCH_CONFIG' ) ) {
+			return new \WP_Error(
+				'central_connect_remote_validation_disabled',
+				'This site does not validate tokens remotely.',
+				array( 'status' => 403 )
+			);
+		}
+
 		$callerCheck = $this->checkAllowedCaller();
 		if ( is_wp_error( $callerCheck ) ) {
 			return $callerCheck;

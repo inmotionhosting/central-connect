@@ -37,6 +37,6 @@ Cloud Apps can load `src/Authentication/LaunchGrant.php` from a trusted absolute
 
 ## Rollout
 
-Deploy compatible consumers, provision the site config and shared replay storage, and coordinate signer and browser POST cutover before enabling the constant. Defining it disables all legacy Central browser token login for that site even if the configuration is unreadable or malformed. Standard WordPress password login and the existing, separate Central REST management authentication are unaffected. A launch grant cannot authenticate against REST.
+Deploy compatible consumers, provision the site config and shared replay storage, and coordinate signer and browser POST cutover before enabling the constant. Defining it disables remote site-token and environment-token validation, including the REST `/bgc/v1/auth` exchange, even if the configuration is unreadable or malformed. Standard WordPress password login and already-issued local REST access tokens are unaffected. A launch grant cannot authenticate against REST or be used to mint a REST access token.
 
 To rotate keys, distribute the new `kid` and public key to every consumer before the signer uses it. Keep the old public key available until its grants expire, unless it must be revoked immediately. Do not re-enable the legacy browser exchange as a fallback for config or key errors.
