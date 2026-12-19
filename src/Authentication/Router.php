@@ -63,11 +63,10 @@ class Router {
 				'methods'             => 'POST',
 				/**
 				 * This route is reachable without a WordPress session on purpose:
-				 * Central presents an environment token here to obtain a local
-				 * access token. Authorization is enforced inside the callback by
-				 * Token::validateEnvironmentToken(), which decides everything it
-				 * can locally (connected site, well-formed input, rate limits)
-				 * before relaying the token to Central for confirmation.
+				 * Legacy integrations present an environment token here to obtain a
+				 * local access token. Token::validateEnvironmentToken() rejects this
+				 * exchange outright on managed sites configured for signed launches.
+				 * Other sites check the request locally before contacting Central.
 				 */
 				'permission_callback' => '__return_true',
 				'callback'            => function ( $request ) {
@@ -80,7 +79,7 @@ class Router {
 						return $result;
 					}
 
-					// If the remote token is valid assign a local token.
+					// Issue a local token only after legacy validation succeeds.
 					$user = $this->selectUser( $request->get_param( 'user_id' ) );
 					if ( is_wp_error( $user ) ) {
 						return new \WP_REST_Response(

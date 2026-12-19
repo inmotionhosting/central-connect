@@ -190,6 +190,14 @@ class Token {
 			);
 		}
 
+		if ( defined( 'CENTRAL_LAUNCH_CONFIG' ) ) {
+			return new \WP_Error(
+				'central_connect_remote_validation_disabled',
+				'This site does not validate tokens remotely.',
+				array( 'status' => 403 )
+			);
+		}
+
 		$callerCheck = $this->checkAllowedCaller();
 		if ( is_wp_error( $callerCheck ) ) {
 			return $callerCheck;
@@ -456,7 +464,8 @@ class Token {
 			return false;
 		}
 
-		return 1 === preg_match( '/^[\x21-\x7E]+$/', $token );
+		// Browser launch grants are never eligible for a legacy token exchange.
+		return 1 === preg_match( '/^[\x21-\x7E]+$/', $token ) && ! LaunchGrant::isLaunchCredential( $token );
 	}
 
 	/**
