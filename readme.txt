@@ -16,6 +16,8 @@ Manage all your WordPress websites in a single dashboard. Central
 allows you to manage themes, plugins & backups all from within a single interface.
 Using our single sign in feature, you can log into central and access any of your connected websites.
 
+For the optional offline signed login mode, see `docs/LAUNCH-GRANTS.md`.
+
 == Installation ==
 
 = Minimum Requirements =

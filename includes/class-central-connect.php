@@ -166,6 +166,15 @@ class Central_Connect {
 		$optionConfigs = get_option( 'bg_connect_configs', array() );
 		$bg_lib_option = get_option( 'bglib_configs', array() );
 
+		if ( defined( 'CENTRAL_LAUNCH_CONFIG' ) && ! empty( $optionConfigs['asset_server'] ) ) {
+			// Remove the library override copied by an older managed installation.
+			if ( ( $bg_lib_option['api'] ?? null ) === $optionConfigs['asset_server'] ) {
+				unset( $bg_lib_option['api'] );
+				update_option( 'bglib_configs', $bg_lib_option );
+			}
+			unset( $optionConfigs['asset_server'] );
+		}
+
 		if ( ! empty( $optionConfigs['asset_server'] ) ) {
 			$bg_lib_option['api'] = $optionConfigs['asset_server'];
 			update_option( 'bglib_configs', $bg_lib_option );
@@ -229,7 +238,10 @@ class Central_Connect {
 				$config->setup_configs();
 
 				$value = is_array( $value ) ? $value : array();
-				$conf  = array();
+				if ( defined( 'CENTRAL_LAUNCH_CONFIG' ) ) {
+					unset( $value['asset_server'] );
+				}
+				$conf = array();
 				if ( \Central_Connect_Service::has( 'configs' ) ) {
 					$loaded = \Central_Connect_Service::get( 'configs' );
 					if ( is_array( $loaded ) ) {
