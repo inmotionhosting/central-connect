@@ -22,10 +22,70 @@ WP_CORE_DIR=${WP_CORE_DIR-$TMPDIR/wordpress/}
 
 download() {
     if [ `which curl` ]; then
-        curl -s "$1" > "$2";
+        curl -fsSL "$1" > "$2";
     elif [ `which wget` ]; then
         wget -nv -O "$2" "$1"
     fi
+}
+
+# GitHub tags the first release of a WordPress line as x.y.0, while the
+# matching SVN test suite lives under tags/x.y.
+github_develop_ref() {
+	case "$WP_TESTS_TAG" in
+		trunk)
+			printf '%s\n' 'trunk'
+			;;
+		branches/*)
+			printf '%s\n' "${WP_TESTS_TAG#branches/}"
+			;;
+		tags/*)
+			local version="${WP_TESTS_TAG#tags/}"
+			if [[ $version =~ ^[0-9]+\.[0-9]+$ ]]; then
+				printf '%s\n' "${version}.0"
+			else
+				printf '%s\n' "$version"
+			fi
+			;;
+		*)
+			return 1
+			;;
+	esac
+}
+
+svn_export_tests() {
+	if svn co --quiet "https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/includes/" "$WP_TESTS_DIR/includes" \
+		&& svn co --quiet "https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/data/" "$WP_TESTS_DIR/data"; then
+		return 0
+	fi
+	echo "WordPress SVN test suite checkout failed" >&2
+	rm -rf "$WP_TESTS_DIR/includes" "$WP_TESTS_DIR/data"
+	return 1
+}
+
+github_export_tests() {
+	local ref archive extract
+	ref="$(github_develop_ref)" || return 1
+	archive="$TMPDIR/wordpress-develop-${ref}.tar.gz"
+	extract="$TMPDIR/wordpress-develop-${ref}"
+
+	if ! download "https://github.com/WordPress/wordpress-develop/archive/refs/tags/${ref}.tar.gz" "$archive"; then
+		download "https://github.com/WordPress/wordpress-develop/archive/refs/heads/${ref}.tar.gz" "$archive" || return 1
+	fi
+
+	rm -rf "$extract"
+	mkdir -p "$extract"
+	tar -zxf "$archive" -C "$extract" --strip-components=1 || return 1
+	if [ ! -d "$extract/tests/phpunit/includes" ] || [ ! -d "$extract/tests/phpunit/data" ]; then
+		return 1
+	fi
+
+	mkdir -p "$WP_TESTS_DIR"
+	rm -rf "$WP_TESTS_DIR/includes" "$WP_TESTS_DIR/data"
+	mv "$extract/tests/phpunit/includes" "$WP_TESTS_DIR/includes"
+	mv "$extract/tests/phpunit/data" "$WP_TESTS_DIR/data"
+	if [ -f "$extract/wp-tests-config-sample.php" ]; then
+		cp "$extract/wp-tests-config-sample.php" "$WP_TESTS_DIR/wp-tests-config-sample.php"
+	fi
 }
 
 if [[ $WP_VERSION =~ ^[0-9]+\.[0-9]+$ ]]; then
@@ -104,15 +164,25 @@ install_test_suite() {
 	fi
 
 	# set up testing suite if it doesn't yet exist
-	if [ ! -d $WP_TESTS_DIR ]; then
-		# set up testing suite
-		mkdir -p $WP_TESTS_DIR
-		svn co --quiet https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/includes/ $WP_TESTS_DIR/includes
-		svn co --quiet https://develop.svn.wordpress.org/${WP_TESTS_TAG}/tests/phpunit/data/ $WP_TESTS_DIR/data
+	if [ ! -d "$WP_TESTS_DIR/includes" ] || [ ! -d "$WP_TESTS_DIR/data" ]; then
+		mkdir -p "$WP_TESTS_DIR"
+		if ! svn_export_tests; then
+			echo "Falling back to the WordPress develop GitHub mirror for the test suite" >&2
+			github_export_tests || {
+				echo "Could not install the WordPress test suite from SVN or GitHub" >&2
+				exit 1
+			}
+		fi
 	fi
 
-	if [ ! -f wp-tests-config.php ]; then
-		download https://develop.svn.wordpress.org/${WP_TESTS_TAG}/wp-tests-config-sample.php "$WP_TESTS_DIR"/wp-tests-config.php
+	if [ ! -f "$WP_TESTS_DIR/wp-tests-config.php" ]; then
+		if [ -f "$WP_TESTS_DIR/wp-tests-config-sample.php" ]; then
+			cp "$WP_TESTS_DIR/wp-tests-config-sample.php" "$WP_TESTS_DIR/wp-tests-config.php"
+		elif ! download "https://develop.svn.wordpress.org/${WP_TESTS_TAG}/wp-tests-config-sample.php" "$WP_TESTS_DIR/wp-tests-config.php"; then
+			local ref
+			ref="$(github_develop_ref)"
+			download "https://raw.githubusercontent.com/WordPress/wordpress-develop/${ref}/wp-tests-config-sample.php" "$WP_TESTS_DIR/wp-tests-config.php"
+		fi
 		# remove all forward slashes in the end
 		WP_CORE_DIR=$(echo $WP_CORE_DIR | sed "s:/\+$::")
 		sed $ioption "s:dirname( __FILE__ ) . '/src/':'$WP_CORE_DIR/':" "$WP_TESTS_DIR"/wp-tests-config.php

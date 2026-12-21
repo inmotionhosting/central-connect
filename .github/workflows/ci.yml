@@ -88,7 +88,9 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: mbstring, xml, mysqli, curl, zip, intl
-          coverage: none
+          # develop mode records header() via xdebug_get_headers(); the CLI SAPI's headers_list() does not.
+          coverage: xdebug
+          ini-values: xdebug.mode=develop
           tools: composer:v2
 
       - name: Resolve latest WordPress version
@@ -113,6 +115,9 @@ jobs:
 
       - name: Install WordPress test library
         run: bash bin/install-wp-tests.sh wordpress_test root '' 127.0.0.1 latest true
+
+      - name: CORS unit tests
+        run: php tests/run.php
 
       - name: PHPUnit
         env:
