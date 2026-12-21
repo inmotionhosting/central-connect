@@ -59,16 +59,33 @@ if ( ! function_exists( 'cc_rest_cors_probe_boot' ) ) {
 	function cc_rest_cors_probe_boot() {
 		ob_start();
 
+		// php -S leaves argv unset. WordPress 7.2 test bootstrap reads it.
+		if ( empty( $_SERVER['argv'] ) || ! is_array( $_SERVER['argv'] ) ) {
+			$_SERVER['argv'] = array( 'rest-cors-probe.php' );
+		}
+
 		$_tests_dir = getenv( 'WP_TESTS_DIR' );
 		if ( ! $_tests_dir ) {
 			$_tests_dir = rtrim( sys_get_temp_dir(), '/\\' ) . '/wordpress-tests-lib';
+		}
+
+		$plugin_root = dirname( dirname( __DIR__ ) );
+		$autoload    = $plugin_root . '/vendor/autoload.php';
+		if ( ! is_readable( $autoload ) ) {
+			throw new Exception( 'Composer autoload is required to boot the CORS probe.' );
+		}
+		require_once $autoload;
+
+		// php -S does not load PHPUnit. WordPress tests refuse to boot without it.
+		if ( ! class_exists( 'PHPUnit\Framework\TestCase' ) ) {
+			throw new Exception( 'PHPUnit is required to boot the WordPress test library.' );
 		}
 
 		if ( ! defined( 'WP_TESTS_CONFIG_FILE_PATH' ) ) {
 			define( 'WP_TESTS_CONFIG_FILE_PATH', cc_rest_cors_probe_config( $_tests_dir ) );
 		}
 		if ( ! defined( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH' ) ) {
-			define( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH', dirname( dirname( __DIR__ ) ) . '/vendor/yoast/phpunit-polyfills' );
+			define( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH', $plugin_root . '/vendor/yoast/phpunit-polyfills' );
 		}
 
 		require $_tests_dir . '/includes/functions.php';
@@ -76,6 +93,12 @@ if ( ! function_exists( 'cc_rest_cors_probe_boot' ) ) {
 		tests_add_filter( 'muplugins_loaded', 'cc_rest_cors_probe_load_plugin' );
 
 		require $_tests_dir . '/includes/bootstrap.php';
+
+		// The test suite swaps in Spy_REST_Server, whose send_header() never
+		// reaches PHP. WordPress 7.2 core CORS uses that method, so the probe
+		// must serve through the real WP_REST_Server to observe those headers.
+		remove_filter( 'wp_rest_server_class', '_wp_rest_server_class_filter' );
+		$GLOBALS['wp_rest_server'] = null;
 	}
 
 	/**

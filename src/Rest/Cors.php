@@ -22,12 +22,24 @@ namespace Central\Connect\Rest;
 class Cors {
 
 	/**
-	 * Built-in production portal not always present in branding config.
+	 * Live Central portal origins that call /bgc/v1 from the browser.
+	 *
+	 * Exact HTTPS origins only. Shipped branding and config URLs are still
+	 * derived separately. Developer *.imh.dev hosts are not included.
 	 *
 	 * @since 2.0.7
-	 * @var string
+	 * @var string[]
 	 */
-	const BUILTIN_V2_ORIGIN = 'https://v2.central.inmotionhosting.com';
+	const BUILTIN_PORTAL_ORIGINS = array(
+		'https://my.inmotionhosting.com',
+		'https://my.inmotion.hosting',
+		'https://central.inmotionhosting.com',
+		'https://v2.central.inmotionhosting.com',
+		'https://portal.testing.inmotionhosting.com',
+		'https://test.my.inmotionhosting.com',
+		'https://test.my.inmotion.hosting',
+		'https://app.stage.central.inmotionhosting.com',
+	);
 
 	/**
 	 * Injectable header emitter, or null to use PHP header()/header_remove().
@@ -118,6 +130,7 @@ class Cors {
 			return;
 		}
 
+		$this->mergeVaryOrigin();
 		$this->emitAllowedHeaders( $canonical );
 	}
 
@@ -286,7 +299,7 @@ class Cors {
 	 * @return string[]
 	 */
 	protected function allowedOrigins() {
-		$candidates = array( self::BUILTIN_V2_ORIGIN );
+		$candidates = self::BUILTIN_PORTAL_ORIGINS;
 		$candidates = array_merge( $candidates, $this->configOriginCandidates() );
 		$candidates = array_merge( $candidates, $this->extraCandidates );
 

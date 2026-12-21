@@ -404,6 +404,7 @@ class RestCorsTest {
 		);
 		$this->assertNoCredentials( $this->emitter );
 		$this->assertNoWildcardAcao( $this->emitter );
+		$this->assertVaryIncludesOrigin( $this->emitter );
 		$this->assertTrue( empty( $this->emitter->removed ), 'HEAD discovery must never header_remove' );
 	}
 
@@ -426,6 +427,42 @@ class RestCorsTest {
 			'https://evil.example' !== $this->emitter->headerValue( 'Access-Control-Allow-Origin' ),
 			'HEAD discovery must not reflect an unvalidated Origin'
 		);
+	}
+
+	/**
+	 * Denied HEAD discovery must not emit CORS headers or Vary when none were present.
+	 *
+	 * @return void
+	 */
+	public function testHeadDiscoveryDeniedEmitsNoCorsHeaders() {
+		$_SERVER['REQUEST_METHOD'] = 'HEAD';
+		$this->setOrigin( 'https://evil.example' );
+		$cors = $this->newCors( array( 'https://central.inmotionhosting.com' ) );
+		$cors->sendHeadDiscoveryHeaders();
+
+		$this->assertSame( array(), $this->emitter->lines, 'denied HEAD discovery must emit no CORS headers; headers=' . implode( '; ', $this->emitter->lines ) );
+		$this->assertTrue( empty( $this->emitter->removed ), 'HEAD discovery must never header_remove' );
+		$this->assertNoAcao( $this->emitter );
+		$this->assertNoCredentials( $this->emitter );
+		$this->assertNoCorsMethodHeaders( $this->emitter );
+	}
+
+	/**
+	 * Allowed HEAD discovery preserves existing Vary values when merging Origin.
+	 *
+	 * @return void
+	 */
+	public function testHeadDiscoveryAllowlistedPreservesExistingVary() {
+		$this->emitter->header( 'Vary: Accept-Encoding' );
+		$_SERVER['REQUEST_METHOD'] = 'HEAD';
+		$this->setOrigin( 'https://central.inmotionhosting.com' );
+		$cors = $this->newCors( array( 'https://central.inmotionhosting.com' ) );
+		$cors->sendHeadDiscoveryHeaders();
+
+		$tokens = $this->headerTokens( $this->emitter, 'Vary' );
+		$this->assertTrue( in_array( 'origin', $tokens, true ), 'HEAD discovery Vary must include Origin' );
+		$this->assertTrue( in_array( 'accept-encoding', $tokens, true ), 'HEAD discovery Vary must preserve Accept-Encoding' );
+		$this->assertTrue( empty( $this->emitter->removed ), 'HEAD discovery must never header_remove' );
 	}
 
 	/**
@@ -511,6 +548,77 @@ class RestCorsTest {
 			'built-in v2 portal origin must be allowlisted'
 		);
 		$this->assertNoCredentials( $this->emitter );
+	}
+
+	/**
+	 * Live Central portal origins are allowlisted without being injected.
+	 *
+	 * @return void
+	 */
+	public function testBuiltInLivePortalOriginsAreAllowlisted() {
+		foreach ( $this->livePortalOrigins() as $origin ) {
+			$this->emitter->reset();
+			$cors = $this->newCors( array() );
+			$this->serveRest( $cors, '/bgc/v1', $origin );
+
+			$this->assertSame(
+				$origin,
+				$this->emitter->headerValue( 'Access-Control-Allow-Origin' ),
+				'built-in live portal origin must be allowlisted: ' . $origin
+			);
+			$this->assertNoCredentials( $this->emitter );
+			$this->assertNoWildcardAcao( $this->emitter );
+			$this->assertVaryIncludesOrigin( $this->emitter );
+		}
+	}
+
+	/**
+	 * Live Central portal origins also receive HEAD discovery CORS and Vary Origin.
+	 *
+	 * @return void
+	 */
+	public function testHeadDiscoveryAllowlistsLivePortalOrigins() {
+		foreach ( $this->livePortalOrigins() as $origin ) {
+			$this->emitter->reset();
+			$_SERVER['REQUEST_METHOD'] = 'HEAD';
+			$this->setOrigin( $origin );
+			$cors = $this->newCors( array() );
+			$cors->sendHeadDiscoveryHeaders();
+
+			$this->assertSame(
+				$origin,
+				$this->emitter->headerValue( 'Access-Control-Allow-Origin' ),
+				'HEAD discovery must allowlist live portal origin: ' . $origin
+			);
+			$this->assertNoCredentials( $this->emitter );
+			$this->assertVaryIncludesOrigin( $this->emitter );
+			$this->assertTrue( empty( $this->emitter->removed ), 'HEAD discovery must never header_remove' );
+		}
+	}
+
+	/**
+	 * HTTP and developer *.imh.dev origins are not built-in allowlist entries.
+	 *
+	 * @return void
+	 */
+	public function testHttpAndDeveloperImhDevOriginsAreNotBuiltIn() {
+		$denied = array(
+			'http://my.inmotionhosting.com',
+			'http://my.inmotion.hosting',
+			'https://portal.imh.dev',
+			'https://central.imh.dev',
+			'https://app.stage.central.imh.dev',
+		);
+
+		foreach ( $denied as $origin ) {
+			$this->emitter->reset();
+			$cors = $this->newCors( array() );
+			$this->serveRest( $cors, '/bgc/v1', $origin );
+
+			$this->assertNoAcao( $this->emitter );
+			$this->assertNoCredentials( $this->emitter );
+			$this->assertVaryIncludesOrigin( $this->emitter );
+		}
 	}
 
 	/**
@@ -657,7 +765,7 @@ class RestCorsTest {
 				function () use ( &$candidates ) {
 					$cors   = $this->newCors( array() );
 					$method = new ReflectionMethod( $cors, 'configOriginCandidates' );
-					$method->setAccessible( true );
+					$this->makeAccessible( $method );
 					$candidates = $method->invoke( $cors );
 				}
 			);
@@ -698,6 +806,24 @@ class RestCorsTest {
 	}
 
 	/**
+	 * Live Central portal origins that call /bgc/v1 from the browser.
+	 *
+	 * @return string[]
+	 */
+	protected function livePortalOrigins() {
+		return array(
+			'https://my.inmotionhosting.com',
+			'https://my.inmotion.hosting',
+			'https://central.inmotionhosting.com',
+			'https://v2.central.inmotionhosting.com',
+			'https://portal.testing.inmotionhosting.com',
+			'https://test.my.inmotionhosting.com',
+			'https://test.my.inmotion.hosting',
+			'https://app.stage.central.inmotionhosting.com',
+		);
+	}
+
+	/**
 	 * Load the real configs service class and start from an unregistered state.
 	 *
 	 * @return void
@@ -716,7 +842,7 @@ class RestCorsTest {
 	 */
 	protected function setServices( $services ) {
 		$property = new ReflectionProperty( 'Central_Connect_Service', 'services' );
-		$property->setAccessible( true );
+		$this->makeAccessible( $property );
 		$property->setValue( null, $services );
 	}
 
@@ -771,8 +897,22 @@ class RestCorsTest {
 	protected function registerServerCorsHooks() {
 		$server = new Central\Connect\Rest\Server();
 		$method = new ReflectionMethod( $server, 'registerCorsHooks' );
-		$method->setAccessible( true );
+		$this->makeAccessible( $method );
 		$method->invoke( $server );
+	}
+
+	/**
+	 * Open a reflected member on PHP versions that still require it.
+	 *
+	 * PHP 8.1 made members accessible by default. PHP 8.5 deprecates setAccessible().
+	 *
+	 * @param ReflectionMethod|ReflectionProperty $reflector Member to open.
+	 * @return void
+	 */
+	protected function makeAccessible( $reflector ) {
+		if ( PHP_VERSION_ID < 80100 ) {
+			$reflector->setAccessible( true );
+		}
 	}
 
 	/**
